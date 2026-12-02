@@ -178,6 +178,24 @@ describe("ask", () => {
     expect(fake.runs.map(userTexts)).toEqual([["Hello"]]);
     expect(fake.runs[0].threadId).toEqual(sessionStorage.getItem("wfo-chat:default:thread"));
   });
+  it("waits for a stored chat's history before it sends an ask present at the first mount", async () => {
+    sessionStorage.setItem("wfo-chat:default:thread", "old-thread");
+    let answer: (r: Response) => void = () => {};
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((input: RequestInfo | URL) =>
+        String(input).includes("old-thread")
+          ? new Promise<Response>((resolve) => (answer = resolve))
+          : fetchStub(input),
+      ),
+    );
+    render(<WfoChat ask={{ id: "a1", text: "Hello" }} />);
+    await settle();
+    expect(fake.runs).toEqual([]); // the history has not arrived
+    await act(async () => answer(Response.json({ thread_id: "old-thread", messages: [], pending: null })));
+    await settle();
+    expect(fake.runs.map((r) => [r.threadId, userTexts(r)])).toEqual([["old-thread", ["Hello"]]]);
+  });
 });
 
 describe("actions", () => {

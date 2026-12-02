@@ -1,5 +1,5 @@
 import type { Interrupt, Message, ResumeEntry } from "@ag-ui/core";
-import { useCallback, useEffect, useMemo, useRef } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { chatsUrlOf, describe, type ExportFile } from "../api/client";
 import type { AgentContext, ChatSummary, FieldOption } from "../api/types";
@@ -32,6 +32,8 @@ export interface WfoAgentHandle {
   running: boolean;
   /** A chat is being opened or the list fetched. */
   loading: boolean;
+  /** The first load of the stored chat is over. */
+  ready: boolean;
   error: string | null;
   chats: ChatSummary[];
   send: (text: string) => Promise<void>;
@@ -69,6 +71,9 @@ export function useWfoAgent({
 }: UseWfoAgentOptions): WfoAgentHandle {
   const [threadId, setThreadId] = useStoredThreadId(`wfo-chat:${threadKey}:thread`);
   const [thread, dispatch] = useThreadState();
+  // The stored chat's history has been asked for and answered (or failed): until then a send would run on a chat
+  // that has not got its messages, nor the form it may be waiting on.
+  const [ready, setReady] = useState(false);
   // The thread on screen, for what resolves after the person has moved on: a run that ends, a chat that loads.
   const onScreen = useRef(threadId);
   const client = useAgentClient({ url, threadId, headers, context, onScreen, dispatch });
@@ -124,7 +129,7 @@ export function useWfoAgent({
   useEffect(() => {
     if (openedRef.current === threadId) return;
     openedRef.current = threadId;
-    void openChat(threadId);
+    void openChat(threadId).finally(() => setReady(true));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -136,6 +141,7 @@ export function useWfoAgent({
     interrupts: thread.interrupts,
     running: thread.running,
     loading: thread.loading || chats.loading,
+    ready,
     error: thread.error ?? chats.error,
     chats: chats.chats,
     send: client.send,

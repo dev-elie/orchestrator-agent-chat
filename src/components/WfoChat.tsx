@@ -243,17 +243,18 @@ export function WfoChat({
   // The new chat's agent is made by an effect keyed on the thread, declared (in useWfoAgent) before this one, so
   // by the time this runs on the new thread the question goes to it, never to the chat that was on screen. A
   // reply still on its way (the old chat's, stopped by the switch) is waited out, as is a chat still loading.
-  const { send: sendNow, threadId, running, loading } = chat;
+  const { send: sendNow, threadId, running, loading, ready, interrupts } = chat;
   const flushed = useRef<PendingAsk | null>(null);
   useEffect(() => {
-    if (!pendingAsk || flushed.current === pendingAsk || running || loading) return;
+    if (!pendingAsk || flushed.current === pendingAsk || running || loading || !ready) return;
     if (pendingAsk.newChat && threadId === pendingAsk.from) return;
+    if (!pendingAsk.newChat && interrupts.length > 0) return; // a send would cancel the form the chat waits on
     flushed.current = pendingAsk; // sent once, whatever renders follow
     void sendNow(pendingAsk.text);
-  }, [pendingAsk, threadId, running, loading, sendNow]);
+  }, [pendingAsk, threadId, running, loading, ready, interrupts.length, sendNow]);
 
   // An action would cancel an open form, and the client sends nothing during a reply: the chips wait.
-  const actionsWait = chat.interrupts.length > 0 || chat.running;
+  const actionsWait = chat.interrupts.length > 0 || chat.running || chat.loading || !chat.ready;
   const { downloadExport } = chat;
   // An export the agent prepared: fetched through the chat, as the person asking, and saved as the file it is.
   const download = useCallback(
