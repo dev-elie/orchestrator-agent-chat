@@ -41,6 +41,22 @@ agent and allow the origin there.
 | `threadKey`    | Namespace of the current thread in session storage; one popup per key.                         |
 | `historyLimit` | How many of a chat's last messages are loaded when it is opened (50).                          |
 | `defaultOpen`  | Open on load.                                                                                  |
+| `ask`          | A question to ask now, `{ id, text, newChat? }`: opens the chat and sends it, once per `id`.   |
+| `actions`      | Chips above the input, `{ id, label, text }[]`; a click sends one into the chat on screen.     |
+
+`ask` lets the host ask on the person's behalf, such as a button on the page ("Help me with this page"). A new
+`id` opens the popup on the chat and sends `text`, as if the person had typed it; with `newChat` it is asked in a new
+chat. The same `id` is asked once, across renders and remounts (the last one is remembered in session storage, per
+`threadKey`), so make a fresh one per click:
+
+```tsx
+const [ask, setAsk] = useState<WfoChatAsk>();
+<button onClick={() => setAsk({ id: crypto.randomUUID(), text: "Help me with this page", newChat: true })}>Ask</button>
+<WfoChat ask={ask} actions={[{ id: "page", label: "Ask about this page", text: "Help me with this page" }]} />;
+```
+
+`actions` are the same lines for the chat on screen, as chips above the input. They wait (disabled) while a reply is
+on its way or a form waits for an answer: a message then would end the form.
 
 `useWfoAgent` is the hook behind the component, for a host that wants its own chat surface: the thread,
 its interrupts, and `send`, `respond`, `stop`, `newChat`, `listChats`, `openChat`, `deleteChat`,
@@ -80,7 +96,8 @@ inherited into its shadow root. They reach the light theme; in the dark the popu
 
 ```bash
 npm install          # installs, then builds the package (the prepare script)
-npm run check        # lint, format, types, build
+npm test             # the component tests (Vitest, jsdom)
+npm run check        # lint, format, types, tests, build
 ```
 
 The package is `src/`: `components/` the popup, its parts and their shared class strings (`classes.ts`), `hooks/` the thread over AG-UI (`useWfoAgent` composes the client binding, the chats API, the thread state and the stored thread id),

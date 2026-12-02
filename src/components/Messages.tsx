@@ -6,8 +6,9 @@ import { HttpError, describe } from "../api/client";
 import type { Artifact } from "../api/types";
 import { artifactOf, textOf } from "../lib/artifacts";
 import { Chart } from "./Chart";
+import { Chip } from "./Chip";
 import { Markdown } from "./Markdown";
-import { CHIP_OFF, DOWNLOAD, DOWNLOAD_FAILED } from "./classes";
+import { DOWNLOAD, DOWNLOAD_FAILED } from "./classes";
 
 /** The rail's line, drawn by each step: from its top edge to its node, and from its node down to the next step. */
 const LINE_ABOVE =
@@ -178,9 +179,9 @@ export function Messages({
         {suggestions.length > 0 && (
           <div className="flex flex-wrap gap-1.5">
             {suggestions.map((text) => (
-              <button key={text} type="button" className={CHIP_OFF} onClick={() => onSuggest(text)}>
+              <Chip key={text} onClick={() => onSuggest(text)}>
                 {text}
-              </button>
+              </Chip>
             ))}
           </div>
         )}

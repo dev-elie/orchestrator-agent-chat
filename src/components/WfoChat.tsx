@@ -5,7 +5,9 @@ import type { AgentContext, Artifact } from "../api/types";
 import { useWfoAgent } from "../hooks/useWfoAgent";
 import { textOf } from "../lib/artifacts";
 import { saveFile } from "../lib/download";
+import { storage } from "../lib/storage";
 import { ChatList } from "./ChatList";
+import { Chip } from "./Chip";
 import { Composer } from "./Composer";
 import { Mark } from "./Mark";
 import { Messages } from "./Messages";
@@ -50,6 +52,28 @@ export interface WfoChatColors {
   dangerSoft: string;
 }
 
+/**
+ * A question the host asks on the person's behalf, such as a button on the page: the popup opens on the chat
+ * and sends `text`. A new `id` asks again; the same `id` is asked once, across renders and remounts alike.
+ */
+export interface WfoChatAsk {
+  /** Says this is a new question; a fresh one per click, such as a UUID. */
+  id: string;
+  /** What is sent, as if the person had typed it. */
+  text: string;
+  /** Ask in a new chat rather than in the chat on screen. */
+  newChat?: boolean;
+}
+
+/** A line the host offers above the input: a click sends `text` into the chat on screen. */
+export interface WfoChatAction {
+  id: string;
+  /** What the chip says. */
+  label: string;
+  /** What a click sends. */
+  text: string;
+}
+
 export interface WfoChatProps {
   /** The agent's AG-UI route; same origin by default (a proxy in front of the page forwards it). */
   agentUrl?: string;
@@ -77,6 +101,13 @@ export interface WfoChatProps {
   /** Namespace of the thread in session storage; one popup per key. */
   threadKey?: string;
   defaultOpen?: boolean;
+  /** A question to ask now: opens the popup on the chat and sends it, once per `id`. */
+  ask?: WfoChatAsk;
+  /**
+   * Lines offered as chips above the input, each sent into the chat on screen with a click. They wait while a
+   * reply is on its way or a form waits for an answer, which a message would end.
+   */
+  actions?: WfoChatAction[];
 }
 
 /** Each colour's custom property in the stylesheet, less the `--color-wfo-` it starts with. */
@@ -124,6 +155,14 @@ function titleOf(messages: { role: string; content?: unknown }[]): string | null
   return line.length > 80 ? `${line.slice(0, 79)}…` : line;
 }
 
+/** The last `ask` taken: sent once, when the chat it is meant for is on screen and idle. */
+interface PendingAsk {
+  text: string;
+  newChat: boolean;
+  /** The thread on screen when it was asked; a new chat's question waits until another one is. */
+  from: string;
+}
+
 /** The WFO agent as a chat popup in the bottom-right corner of whatever page hosts it. */
 export function WfoChat({
   agentUrl = "/agui/",
@@ -138,6 +177,8 @@ export function WfoChat({
   colors,
   threadKey,
   defaultOpen = false,
+  ask,
+  actions,
 }: WfoChatProps) {
   const [open, setOpen] = useState(defaultOpen);
   const [wide, setWide] = useState(false);
@@ -178,6 +219,41 @@ export function WfoChat({
   }, [open, inChat]);
 
   const send = (text: string) => void chat.send(text);
+
+  // A question from the host: the popup opens on the chat, a new one when asked for, and the question waits
+  // there until it can be sent. The last id asked is remembered per popup, so a remount does not ask it again.
+  const askKey = `wfo-chat:${threadKey ?? "default"}:ask`;
+  const asked = useRef<string | null | undefined>(undefined);
+  const [pendingAsk, setPendingAsk] = useState<PendingAsk | null>(null);
+  useEffect(() => {
+    if (!ask?.id) return;
+    if (asked.current === undefined) asked.current = storage.get(askKey);
+    if (ask.id === asked.current) return;
+    asked.current = ask.id;
+    storage.set(askKey, ask.id);
+    setOpen(true);
+    setUnread(false);
+    setView("chat");
+    setPendingAsk({ text: ask.text, newChat: !!ask.newChat, from: chat.threadId });
+    if (ask.newChat) chat.newChat();
+    // A new id is a new question; the rest of the ask, and the chat, are read as they are then.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ask?.id]);
+
+  // The new chat's agent is made by an effect keyed on the thread, declared (in useWfoAgent) before this one, so
+  // by the time this runs on the new thread the question goes to it, never to the chat that was on screen. A
+  // reply still on its way (the old chat's, stopped by the switch) is waited out, as is a chat still loading.
+  const { send: sendNow, threadId, running, loading } = chat;
+  const flushed = useRef<PendingAsk | null>(null);
+  useEffect(() => {
+    if (!pendingAsk || flushed.current === pendingAsk || running || loading) return;
+    if (pendingAsk.newChat && threadId === pendingAsk.from) return;
+    flushed.current = pendingAsk; // sent once, whatever renders follow
+    void sendNow(pendingAsk.text);
+  }, [pendingAsk, threadId, running, loading, sendNow]);
+
+  // An action would cancel an open form, and the client sends nothing during a reply: the chips wait.
+  const actionsWait = chat.interrupts.length > 0 || chat.running;
   const { downloadExport } = chat;
   // An export the agent prepared: fetched through the chat, as the person asking, and saved as the file it is.
   const download = useCallback(
@@ -302,6 +378,15 @@ export function WfoChat({
 
             {inChat ? (
               <div className="border-t border-wfo-line p-3">
+                {actions && actions.length > 0 && (
+                  <div className="mb-2 flex flex-wrap gap-1.5">
+                    {actions.map((action) => (
+                      <Chip key={action.id} disabled={actionsWait} onClick={() => send(action.text)}>
+                        {action.label}
+                      </Chip>
+                    ))}
+                  </div>
+                )}
                 <Composer
                   inputRef={input}
                   placeholder={
