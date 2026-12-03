@@ -63,6 +63,8 @@ export interface WfoChatAsk {
   text: string;
   /** Ask in a new chat rather than in the chat on screen. */
   newChat?: boolean;
+  /** Context from when the host asked. Defaults to the popup's context when it receives the ask. */
+  context?: AgentContext[];
 }
 
 /** A line the host offers above the input: a click sends `text` into the chat on screen. */
@@ -159,6 +161,7 @@ function titleOf(messages: { role: string; content?: unknown }[]): string | null
 interface PendingAsk {
   text: string;
   newChat: boolean;
+  context: AgentContext[];
   /** The thread on screen when it was asked; a new chat's question waits until another one is. */
   from: string;
 }
@@ -234,7 +237,12 @@ export function WfoChat({
     setOpen(true);
     setUnread(false);
     setView("chat");
-    setPendingAsk({ text: ask.text, newChat: !!ask.newChat, from: chat.threadId });
+    setPendingAsk({
+      text: ask.text,
+      newChat: !!ask.newChat,
+      from: chat.threadId,
+      context: (ask.context ?? context ?? []).map((entry) => ({ ...entry })),
+    });
     if (ask.newChat) chat.newChat();
     // A new id is a new question; the rest of the ask, and the chat, are read as they are then.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -250,7 +258,7 @@ export function WfoChat({
     if (pendingAsk.newChat && threadId === pendingAsk.from) return;
     if (!pendingAsk.newChat && interrupts.length > 0) return; // a send would cancel the form the chat waits on
     flushed.current = pendingAsk; // sent once, whatever renders follow
-    void sendNow(pendingAsk.text);
+    void sendNow(pendingAsk.text, pendingAsk.context);
   }, [pendingAsk, threadId, running, loading, ready, interrupts.length, sendNow]);
 
   // An action would cancel an open form, and the client sends nothing during a reply: the chips wait.

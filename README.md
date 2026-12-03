@@ -41,13 +41,14 @@ agent and allow the origin there.
 | `threadKey`    | Namespace of the current thread in session storage; one popup per key.                         |
 | `historyLimit` | How many of a chat's last messages are loaded when it is opened (50).                          |
 | `defaultOpen`  | Open on load.                                                                                  |
-| `ask`          | A question to ask now, `{ id, text, newChat? }`: opens the chat and sends it, once per `id`.   |
+| `ask`          | A question to ask now, `{ id, text, newChat?, context? }`. Sends once per `id`.                |
 | `actions`      | Chips above the input, `{ id, label, text }[]`; a click sends one into the chat on screen.     |
 
 `ask` lets the host ask on the person's behalf, such as a button on the page ("Help me with this page"). A new
 `id` opens the popup on the chat and sends `text`, as if the person had typed it; with `newChat` it is asked in a new
-chat. The same `id` is asked once, across renders and remounts (the last one is remembered in session storage, per
-`threadKey`), so make a fresh one per click:
+chat. Pass `ask.context` to include the page context captured at the click. When it is omitted, the popup captures
+its `context` prop when it receives the ask. The same `id` is asked once, across renders and remounts (the last one
+is remembered in session storage, per `threadKey`), so make a fresh one per click:
 
 ```tsx
 const [ask, setAsk] = useState<WfoChatAsk>();

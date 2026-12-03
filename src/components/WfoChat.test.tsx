@@ -1,5 +1,5 @@
 import { act, cleanup, fireEvent, render, within } from "@testing-library/react";
-import type { Interrupt, Message } from "@ag-ui/core";
+import type { Context, Interrupt, Message } from "@ag-ui/core";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { WfoChat, type WfoChatAction, type WfoChatAsk, type WfoChatProps } from "./WfoChat";
@@ -8,6 +8,7 @@ import { WfoChat, type WfoChatAction, type WfoChatAsk, type WfoChatProps } from 
 interface Run {
   threadId: string;
   messages: Message[];
+  context: Context[];
   resume?: unknown;
 }
 
@@ -48,8 +49,8 @@ vi.mock("@ag-ui/client", () => ({
     setMessages(messages: Message[]) {
       this.messages = messages;
     }
-    async runAgent({ resume }: { resume?: unknown }) {
-      fake.runs.push({ threadId: this.threadId, messages: [...this.messages], resume });
+    async runAgent({ context, resume }: { context: Context[]; resume?: unknown }) {
+      fake.runs.push({ threadId: this.threadId, messages: [...this.messages], context, resume });
       const how = fake.next;
       fake.next = "done";
       if (how === "hold") await new Promise<void>((resolve) => (fake.release = resolve));
@@ -81,6 +82,10 @@ function popup(container: HTMLElement) {
 }
 
 const userTexts = (run: Run) => run.messages.filter((m) => m.role === "user").map((m) => m.content);
+
+const workflowContext = (workflow: string): Context[] => [
+  { description: "wfo_page", value: JSON.stringify({ v: 1, page: "new_workflow", form: { workflow } }) },
+];
 
 async function settle() {
   // Let the fetches, the runs and the effects they set off run out.
@@ -195,6 +200,41 @@ describe("ask", () => {
     await act(async () => answer(Response.json({ thread_id: "old-thread", messages: [], pending: null })));
     await settle();
     expect(fake.runs.map((r) => [r.threadId, userTexts(r)])).toEqual([["old-thread", ["Hello"]]]);
+  });
+
+  it("keeps the original form context when the page changes while a new-chat ask is queued", async () => {
+    sessionStorage.setItem("wfo-chat:default:thread", "old-thread");
+    let answer: (r: Response) => void = () => {};
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((input: RequestInfo | URL) =>
+        String(input).includes("old-thread")
+          ? new Promise<Response>((resolve) => (answer = resolve))
+          : fetchStub(input),
+      ),
+    );
+    const ask = { id: "fill", text: "Help me fill this form", newChat: true };
+    const first = workflowContext("create_alpha");
+    const second = workflowContext("create_beta");
+    const actions = [{ id: "page", label: "Ask about this page", text: "Help me with this page" }];
+    const { container, rerender } = await renderChat({ ask, context: first, actions });
+    expect(fake.runs).toEqual([]);
+
+    rerender(<WfoChat ask={ask} context={second} actions={actions} />);
+    await act(async () => answer(Response.json({ thread_id: "old-thread", messages: [], pending: null })));
+    await settle();
+    expect(fake.runs.map((run) => run.context)).toEqual([first]);
+
+    fireEvent.click(popup(container).getByRole("button", { name: "Ask about this page" }));
+    await settle();
+    expect(fake.runs.map((run) => run.context)).toEqual([first, second]);
+  });
+
+  it("uses the context captured by the host before the popup receives the ask", async () => {
+    const first = workflowContext("create_alpha");
+    const second = workflowContext("create_beta");
+    await renderChat({ context: second, ask: { id: "fill", text: "Help me fill this form", context: first } });
+    expect(fake.runs.map((run) => run.context)).toEqual([first]);
   });
 });
 
